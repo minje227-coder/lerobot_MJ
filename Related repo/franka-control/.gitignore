@@ -1,0 +1,54 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+dist/
+build/
+*.egg
+
+# Virtual environments
+.venv/
+venv/
+env/
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# Testing
+.pytest_cache/
+htmlcov/
+.coverage
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Config with potential secrets
+config/waypoints.yaml
+
+# Data (collected datasets, not source code)
+data/
+!franka_control/data/
+demo/
+test_output/
+screenshots/
+videos/
+
+# Temporary test scripts (root level only)
+/test_*.py
+!tests/test_*.py
+
+# Local agent scratch docs (root level only)
+/CLAUDE*.md
+/acceptance*.md
+/goal*.md
+/plan*.md
+/progress*.md
+/todo*.md
+
+# Algorithm docs (work in progress)
+docs/com_estimation_algorithm.md
+docs/solve_com.py
