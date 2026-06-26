@@ -7,7 +7,11 @@ so local third-party plugins must be imported first.
 """
 
 import re
+import select
 import sys
+import termios
+import threading
+import tty
 from glob import glob
 from os import environ
 from pathlib import Path
@@ -15,7 +19,7 @@ from tempfile import gettempdir
 
 from lerobot_robot_gello_panda import GelloPanda, GelloPandaConfig  # noqa: F401
 from lerobot_teleoperator_gello_ros2 import GelloRos2, GelloRos2Config  # noqa: F401
-from lerobot.scripts.lerobot_record import main
+from lerobot.scripts import lerobot_record
 
 
 DEFAULT_ARGS = {
@@ -24,6 +28,109 @@ DEFAULT_ARGS = {
     "--teleop.type": "gello_ros2",
     "--teleop.id": "gello",
 }
+
+
+class _CombinedKeyboardListener:
+    def __init__(self, *listeners: object | None):
+        self._listeners = [listener for listener in listeners if listener is not None]
+
+    def stop(self) -> None:
+        for listener in self._listeners:
+            stop = getattr(listener, "stop", None)
+            if stop is not None:
+                stop()
+
+
+class _StdinKeyboardListener:
+    def __init__(self, events: dict[str, bool]):
+        self._events = events
+        self._stop_event = threading.Event()
+        self._thread: threading.Thread | None = None
+        self._fd: int | None = None
+        self._old_termios: list[int | list[bytes]] | None = None
+
+    def start(self) -> bool:
+        if not sys.stdin.isatty():
+            return False
+        try:
+            self._fd = sys.stdin.fileno()
+            self._old_termios = termios.tcgetattr(self._fd)
+            tty.setcbreak(self._fd)
+        except termios.error as exc:
+            print(f"stdin hotkeys disabled: {exc}")
+            return False
+
+        self._thread = threading.Thread(target=self._run, name="stdin_hotkeys", daemon=True)
+        self._thread.start()
+        print("stdin hotkeys: right/Enter/d=end episode, left/a=rerecord, q/Esc=stop recording")
+        return True
+
+    def stop(self) -> None:
+        self._stop_event.set()
+        if self._old_termios is not None and self._fd is not None:
+            try:
+                termios.tcsetattr(self._fd, termios.TCSADRAIN, self._old_termios)
+            except termios.error:
+                pass
+            self._old_termios = None
+
+    def _read_escape_sequence(self) -> str:
+        sequence = "\x1b"
+        while len(sequence) < 3 and select.select([sys.stdin], [], [], 0.02)[0]:
+            sequence += sys.stdin.read(1)
+        return sequence
+
+    def _run(self) -> None:
+        while not self._stop_event.is_set():
+            if not select.select([sys.stdin], [], [], 0.1)[0]:
+                continue
+            char = sys.stdin.read(1)
+            if not char:
+                continue
+
+            if char == "\x1b":
+                key = self._read_escape_sequence()
+                if key == "\x1b[C":
+                    self._exit_episode()
+                elif key == "\x1b[D":
+                    self._rerecord_episode()
+                else:
+                    self._stop_recording()
+            elif char in {"\r", "\n", "d", "D"}:
+                self._exit_episode()
+            elif char in {"a", "A"}:
+                self._rerecord_episode()
+            elif char in {"q", "Q"}:
+                self._stop_recording()
+
+    def _exit_episode(self) -> None:
+        print("stdin hotkey: exiting current episode")
+        self._events["exit_early"] = True
+
+    def _rerecord_episode(self) -> None:
+        print("stdin hotkey: rerecord current episode")
+        self._events["rerecord_episode"] = True
+        self._events["exit_early"] = True
+
+    def _stop_recording(self) -> None:
+        print("stdin hotkey: stopping recording")
+        self._events["stop_recording"] = True
+        self._events["exit_early"] = True
+
+
+def _install_stdin_keyboard_listener_patch() -> None:
+    original_init_keyboard_listener = lerobot_record.init_keyboard_listener
+
+    def init_keyboard_listener_with_stdin():
+        listener, events = original_init_keyboard_listener()
+        stdin_listener = _StdinKeyboardListener(events)
+        if not stdin_listener.start():
+            return listener, events
+        if listener is None:
+            return stdin_listener, events
+        return _CombinedKeyboardListener(listener, stdin_listener), events
+
+    lerobot_record.init_keyboard_listener = init_keyboard_listener_with_stdin
 
 
 def _pop_flag(argv: list[str], names: tuple[str, ...]) -> bool:
@@ -550,4 +657,5 @@ if __name__ == "__main__":
     _normalize_video_encoder_args()
     _inject_selected_cameras()
     _prepend_missing_defaults()
-    main()
+    _install_stdin_keyboard_listener_patch()
+    lerobot_record.main()
