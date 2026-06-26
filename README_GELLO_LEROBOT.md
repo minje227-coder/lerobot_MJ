@@ -94,6 +94,87 @@ python3 /workspace/lerobot_MJ/scripts/record_gello_panda.py \
 
 `--play_sounds=false`는 필요하다. 현재 컨테이너에는 LeRobot의 음성 알림용 `spd-say`가 없다.
 
+## 카메라 포함 record
+
+카메라를 수동으로 지정할 때:
+
+```bash
+python3 /workspace/lerobot_MJ/scripts/record_gello_panda.py \
+  --dataset.repo_id=minje/gello_panda_cam_test \
+  --dataset.root=/workspace/lerobot_MJ/datasets/gello_panda_cam_test \
+  --dataset.num_episodes=1 \
+  --dataset.episode_time_s=30 \
+  --dataset.reset_time_s=2 \
+  --dataset.single_task="teleoperate panda with gello" \
+  --dataset.fps=15 \
+  --dataset.push_to_hub=false \
+  --dataset.video=true \
+  --dataset.streaming_encoding=true \
+  --dataset.vcodec=h264 \
+  --robot.cameras="{front: {type: opencv, index_or_path: /dev/video0, width: 640, height: 480, fps: 15}, wrist: {type: opencv, index_or_path: /dev/video2, width: 640, height: 480, fps: 15}}" \
+  --display_data=true \
+  --play_sounds=false
+```
+
+실행 전에 preview UI를 띄워서 현재 화면을 보고 `front`, `wrist` 같은 역할에 연결할 때:
+
+```bash
+python3 /workspace/lerobot_MJ/scripts/record_gello_panda.py \
+  --camera-select \
+  --camera-roles=front,wrist \
+  --camera-width=640 \
+  --camera-height=480 \
+  --camera-fps=15 \
+  --dataset.repo_id=minje/gello_panda_cam_test \
+  --dataset.root=/workspace/lerobot_MJ/datasets/gello_panda_cam_test \
+  --dataset.num_episodes=1 \
+  --dataset.episode_time_s=30 \
+  --dataset.reset_time_s=2 \
+  --dataset.single_task="teleoperate panda with gello" \
+  --dataset.fps=15 \
+  --dataset.push_to_hub=false \
+  --dataset.video=true \
+  --dataset.streaming_encoding=true \
+  --dataset.vcodec=h264 \
+  --display_data=true \
+  --play_sounds=false
+```
+
+선택 UI 키:
+
+- `1`..`9`: 현재 preview를 `--camera-roles` 순서의 역할에 할당한다.
+- `s`: 현재 `/dev/video*` 장치를 건너뛴다.
+- `q` 또는 `Esc`: 선택을 끝내고 record를 시작한다.
+
+`DISPLAY`가 없는 터미널에서는 preview 대신 번호 선택 fallback이 열린다. 특정 장치만 볼 때는
+`--camera-devices=/dev/video0,/dev/video2`를 추가한다.
+
+일부 카메라만 고정하고 나머지는 preview로 고를 수도 있다. 아래처럼 빈 role이 하나라도 있으면
+선택 UI가 열리고, 빈 role만 채운 뒤 record를 시작한다.
+
+```bash
+python3 /workspace/lerobot_MJ/scripts/record_gello_panda.py \
+  --robot.cameras='{right: {"type": "opencv", "index_or_path": 0, "width": 640, "height": 480, "fps": 30}, left: {}, top: {}}' \
+  --dataset.repo_id=minje/gello_panda_cam_test \
+  --dataset.root=/workspace/lerobot_MJ/datasets/gello_panda_cam_test \
+  --dataset.num_episodes=1 \
+  --dataset.episode_time_s=30 \
+  --dataset.reset_time_s=2 \
+  --dataset.single_task="teleoperate panda with gello" \
+  --dataset.fps=15 \
+  --dataset.push_to_hub=false \
+  --dataset.video=true \
+  --dataset.streaming_encoding=true \
+  --dataset.vcodec=h264 \
+  --display_data=true \
+  --play_sounds=false
+```
+
+저장 feature는 LeRobot에서 `observation.images.front`, `observation.images.wrist`처럼 정리된다.
+처음에는 `640x480`, `15 fps`, 카메라 1개로 확인한 뒤 늘린다.
+현재 설치된 LeRobot CLI는 `--dataset.camera_encoder.vcodec`가 아니라 `--dataset.vcodec`를 받는다.
+wrapper는 호환용으로 `--dataset.camera_encoder.vcodec=h264`도 `--dataset.vcodec=h264`로 바꿔준다.
+
 ## 데이터 schema
 
 `observation.state`:
@@ -130,6 +211,9 @@ GELLO gripper topic은 percent/fraction으로 들어오므로 `teleop.max_grippe
 
 - arm joint topics: `0.05` s
 - gripper topics: `0.10` s
+- camera frame max age: `100` ms
+- FrankaState topic은 기본 사용한다. `/franka_robot_state_broadcaster/robot_state`가 없으면
+  `--robot.use_franka_state_topic=false`를 붙여 joint FK로 TCP pose를 저장한다.
 
 오래된 sample은 재사용하지 않는다. 해당 frame은 저장되지 않고 exception이 나도록 둔다. silent reuse보다 실패가 낫다.
 
@@ -138,6 +222,7 @@ GELLO gripper topic은 percent/fraction으로 들어오므로 `teleop.max_grippe
 ```bash
 --robot.joint_max_age_s=0.05 \
 --robot.gripper_max_age_s=0.10 \
+--robot.camera_max_age_ms=100 \
 --teleop.joint_max_age_s=0.05 \
 --teleop.gripper_max_age_s=0.10
 ```

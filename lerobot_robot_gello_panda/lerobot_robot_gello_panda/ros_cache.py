@@ -30,6 +30,7 @@ class RosTopicCache:
         node_name: str,
         joint_state_topics: tuple[str, ...] = (),
         float_topics: tuple[str, ...] = (),
+        franka_state_topics: tuple[str, ...] = (),
     ) -> None:
         if not rclpy.ok():
             rclpy.init(args=None)
@@ -55,6 +56,25 @@ class RosTopicCache:
             self._subscriptions.append(
                 self._node.create_subscription(
                     Float32,
+                    topic,
+                    lambda msg, topic=topic: self._store(topic, msg),
+                    10,
+                )
+            )
+
+        if franka_state_topics:
+            try:
+                from franka_msgs.msg import FrankaState
+            except ImportError as exc:
+                raise ImportError(
+                    "franka_msgs is required for FrankaState topics. Source "
+                    "/workspace/panda_ros2_ws/install/setup.bash before recording."
+                ) from exc
+
+        for topic in franka_state_topics:
+            self._subscriptions.append(
+                self._node.create_subscription(
+                    FrankaState,
                     topic,
                     lambda msg, topic=topic: self._store(topic, msg),
                     10,
